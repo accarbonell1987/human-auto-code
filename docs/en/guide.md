@@ -12,7 +12,10 @@ claude plugin install human-auto-code --marketplace accarbonell1987/human-auto-c
 claude plugin marketplace add accarbonell1987/human-auto-code
 claude plugin install human-auto-code@human-auto-code
 
+# Update
 claude plugin update human-auto-code@human-auto-code
+
+# Remove
 claude plugin uninstall human-auto-code@human-auto-code
 ```
 
