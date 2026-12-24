@@ -1,0 +1,119 @@
+@import 'tailwindcss';
+@import '@heroui/styles';
+
+@theme inline {
+  --font-sans: var(--letra);
+}
+
+/* Tema de HeroUI tal cual. Solo cambia el azul, más oscuro para que el texto blanco encima se lea bien. */
+:root {
+  --letra: 'Inter Tight Variable', system-ui, sans-serif;
+  --accent: oklch(0.54 0.19 256);
+}
+html.dark {
+  --accent: oklch(0.7 0.15 253);
+  --accent-foreground: var(--eclipse);
+}
+
+@layer base {
+  html,
+  body,
+  #raiz {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--letra);
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2 {
+    text-wrap: balance;
+  }
+  h3 {
+    text-wrap: pretty;
+  }
+}
+
+/* Lo que escriben las personas y los agentes llega en Markdown. */
+.texto { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6em; overflow-wrap: anywhere; }
+.texto :is(h1, h2, h3, h4, h5, h6) { font-weight: 600; margin-top: 0.4em; }
+.texto ul { list-style: disc; padding-left: 1.25em; }
+.texto ol { list-style: decimal; padding-left: 1.5em; }
+.texto li + li { margin-top: 0.25em; }
+.texto .contains-task-list { list-style: none; padding-left: 0; }
+.texto a { color: var(--accent-soft-foreground); text-decoration: underline; text-underline-offset: 2px; }
+.texto code { font-family: ui-monospace, monospace; font-size: 0.9em; background: var(--default); border-radius: 4px; padding: 0.1em 0.3em; }
+.texto pre { overflow-x: auto; background: var(--default); border-radius: 8px; padding: 0.75em; }
+.texto pre code { background: none; padding: 0; overflow-wrap: normal; }
+.texto table { border-collapse: collapse; }
+.texto :is(th, td) { border-bottom: 1px solid var(--separator); padding: 0.35em 1em 0.35em 0; text-align: left; vertical-align: top; overflow-wrap: normal; min-width: 5rem; }
+
+/* Solo transform, opacity y trazo. Un dibujo quieto significa que nadie trabaja. */
+.d-barrido { animation: barrido 2.6s cubic-bezier(0.65, 0, 0.35, 1) infinite alternate; }
+.d-escribe { stroke-dasharray: 1; animation: escribe 4.4s linear infinite both; }
+.d-cursor { animation: cursor 2.8s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+.d-onda { transform-box: fill-box; transform-origin: center; animation: onda 2.8s ease-out infinite; }
+.d-tilde { stroke-dasharray: 1; animation: tilde 3.6s ease-out infinite both; }
+.d-lupa { animation: lupa 5s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+.d-golpe { animation: golpe 2.4s ease-out infinite both; }
+.d-gira { animation: gira 9s linear infinite; }
+.d-gira-al-reves { animation: gira 6s linear infinite reverse; }
+.d-escaner { animation: escaner 1.5s cubic-bezier(0.65, 0, 0.35, 1) infinite alternate; }
+.d-corre { animation: corre 0.9s linear infinite; }
+.d-una-vez { stroke-dasharray: 1; animation: dibuja 0.45s cubic-bezier(0.16, 1, 0.3, 1) both; }
+
+@keyframes barrido { to { transform: translateY(38px); } }
+@keyframes escribe { 0% { stroke-dashoffset: 1; opacity: 0; } 2% { opacity: 1; } 14%, 78% { stroke-dashoffset: 0; opacity: 1; } 86%, 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes cursor { 0%, 10% { transform: translate(-26px, -14px); } 40% { transform: none; } 46% { transform: translateY(2px); } 52%, 78% { transform: none; } 100% { transform: translate(-26px, -14px); } }
+@keyframes onda { 0%, 44% { transform: scale(0.5); opacity: 0; } 46% { opacity: 1; } 72%, 100% { transform: scale(1.9); opacity: 0; } }
+@keyframes tilde { 0% { stroke-dashoffset: 1; opacity: 0; } 2% { opacity: 1; } 12%, 76% { stroke-dashoffset: 0; opacity: 1; } 84%, 100% { opacity: 0; stroke-dashoffset: 0; } }
+@keyframes lupa { 0%, 100% { transform: none; } 30% { transform: translate(20px, 8px); } 60% { transform: translate(4px, 20px); } }
+@keyframes golpe { 0% { transform: none; opacity: 0; } 15% { opacity: 1; } 50% { transform: translate(var(--dx), var(--dy)); opacity: 1; } 100% { transform: none; opacity: 0; } }
+@keyframes gira { to { transform: rotate(360deg); } }
+@keyframes escaner { from { transform: translateY(-9px); } to { transform: translateY(9px); } }
+@keyframes corre { to { stroke-dashoffset: -12; } }
+@keyframes dibuja { from { stroke-dashoffset: 1; } }
+
+.quieto * { animation-play-state: paused; }
+/* Congelado a mitad de un trazo se ve roto: quieto muestra el dibujo completo. */
+.quieto :is(.d-escribe, .d-tilde, .d-onda, .d-golpe, .d-cursor, .d-una-vez) { animation: none; }
+.quieto .d-onda { opacity: 0; }
+
+/* La caja cruza la cinta una vez por cada tarea que avanza. */
+.caja { position: absolute; inset: 0; animation: cruza 0.9s cubic-bezier(0.65, 0, 0.35, 1) both; }
+.caja > span { position: absolute; left: -7px; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 4px; background: var(--accent); }
+@keyframes cruza { 0% { opacity: 0; } 15%, 85% { opacity: 1; } 100% { transform: translateX(100%); opacity: 0; } }
+
+/* El tramo que sigue abierto avanza; los cerrados están quietos. */
+.viva::after {
+  content: '';
+  position: absolute;
+  inset: 0 -20px 0 -20px;
+  background: repeating-linear-gradient(115deg, transparent 0 7px, color-mix(in oklab, currentColor 18%, transparent) 7px 14px);
+  animation: raya 1.1s linear infinite;
+}
+.quieto .viva::after { animation-play-state: paused; }
+@keyframes raya { to { transform: translateX(15.45px); } }
+
+/* Al entrar, la línea de tiempo se revela de izquierda a derecha. Una vez. */
+.revela { animation: revela 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes revela { from { clip-path: inset(-10px 100% -10px 0); } to { clip-path: inset(-10px -10px -10px 0); } }
+
+/* Los tres números de Entregas eligen qué lista se ve debajo. */
+.etapa { position: relative; }
+.etapa + .etapa { border-left: 1px solid var(--separator); }
+.etapa[data-selected]::after { content: ''; position: absolute; inset: auto 0 -1px; height: 2px; background: var(--accent); }
+
+/* Lo que acaba de aparecer sube apenas. */
+.entra { animation: entra 0.22s cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes entra { from { opacity: 0; transform: translateY(4px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .dibujo *, .cinta *, .viva::after, .revela, .entra, .d-una-vez { animation: none !important; }
+  .d-onda, .caja { opacity: 0; }
+}

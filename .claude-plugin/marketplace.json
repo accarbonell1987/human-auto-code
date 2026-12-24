@@ -1,0 +1,12 @@
+{
+  "name": "human-auto-code",
+  "description": "Human-Auto-Code: de la idea a producción con Claude Code. From idea to production with Claude Code.",
+  "owner": { "name": "Alberto Carlos" },
+  "plugins": [
+    {
+      "name": "human-auto-code",
+      "source": "./",
+      "description": "Desarrollo autónomo con Claude Code, de la idea a producción, y una fábrica local que reparte las tareas."
+    }
+  ]
+}
