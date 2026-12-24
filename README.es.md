@@ -1,7 +1,4 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/marca/logo-oscuro.svg">
-  <img src="docs/marca/logo.svg" alt="Human-Auto-Code" width="360">
-</picture>
+<img src="docs/marca/logo.svg" alt="Human-Auto-Code" width="360">
 
 # Human-Auto-Code
 
@@ -27,6 +24,12 @@ flowchart LR
 ## Instalar
 
 Necesitas [Claude Code](https://code.claude.com/docs/en/overview) y git. La [CLI de GitHub](https://cli.github.com) hace falta para los pull requests, y Node 22.18 o más nuevo para la fábrica.
+
+```bash
+claude plugin install human-auto-code --marketplace accarbonell1987/human-auto-code
+```
+
+Con una versión de Claude Code anterior a la 2.1.292, usa dos comandos:
 
 ```bash
 claude plugin marketplace add accarbonell1987/human-auto-code

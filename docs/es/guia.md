@@ -5,6 +5,10 @@
 ## Instalar, actualizar, quitar
 
 ```bash
+# Instalar
+claude plugin install human-auto-code --marketplace accarbonell1987/human-auto-code
+
+# O, antes de Claude Code 2.1.292
 claude plugin marketplace add accarbonell1987/human-auto-code
 claude plugin install human-auto-code@human-auto-code
 
