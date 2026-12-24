@@ -1,7 +1,7 @@
 {
   "name": "human-auto-code",
   "displayName": "Human-Auto-Code",
-  "version": "0.18.1",
+  "version": "0.19.0",
   "description": "Flujo de desarrollo autónomo en cinco fases (definir, investigar, especificar, construir, evaluar), más un recorrido corto para un producto que ya existe: cambios, errores, pantallas y publicación. La documentación se escribe en docs/auto-code/ del repositorio donde se trabaja. Conversa en español o en inglés.",
   "author": {
     "name": "Alberto Carlos"

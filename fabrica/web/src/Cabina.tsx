@@ -7,7 +7,7 @@ import { Cinta, Estacion, TodoListo } from './Dibujos.tsx';
 import { mostrar, tr } from './idioma.ts';
 import { contar, duracion, integradaHoy, responder, sinMarcas, tokens, useMundo, useReloj, VISTAS, type Tarea, type Vista } from './mundo.ts';
 import { Entregas } from './Entregas.tsx';
-import { Aviso, CambiarIdioma, Sello, Vivo } from './piezas.tsx';
+import { Aviso, CambiarIdioma, Otra, Sello, Vivo } from './piezas.tsx';
 import { Proyectos } from './Proyectos.tsx';
 import { Tareas } from './Tareas.tsx';
 import { Tiempo } from './Tiempo.tsx';
@@ -66,6 +66,7 @@ const enCola = (t: Tarea) => t.estado === 'Lista' || t.estado === 'Por retomar';
 const Portada = () => {
   const { tareas, de, avisos, abrir } = useMundo();
   const aprobadas = de('Aprobada');
+  const informes = tareas.filter((t) => t.corrida?.sinLeer);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_350px]">
       <h1 className="sr-only">{tr('Cabina')}</h1>
@@ -78,6 +79,20 @@ const Portada = () => {
         <div className="min-w-0 max-lg:order-first">
           <Decisiones />
         </div>
+        {informes.length > 0 && (
+          <Card>
+            <Card.Header>
+              <Card.Title>{tr('Informes por leer')}</Card.Title>
+            </Card.Header>
+            <Card.Content className="-mx-2 grid gap-1">
+              {informes.map((t) => (
+                <Otra key={t.id} tarea={t}>
+                  <Resultado t={t} />
+                </Otra>
+              ))}
+            </Card.Content>
+          </Card>
+        )}
         {aprobadas.length > 0 && (
           <Card>
             <Card.Header>
@@ -112,6 +127,18 @@ const Portada = () => {
         <Capacidad />
       </aside>
     </div>
+  );
+};
+
+/** Lo más importante de un informe: si hay algo urgente o, si no, cuántas tareas propone. */
+const Resultado = ({ t }: { t: Tarea }) => {
+  const { tareas } = useMundo();
+  const urgentes = t.corrida?.reservados.length ?? 0;
+  const propuestas = tareas.filter((x) => x.revision === t.id).length;
+  return (
+    <Chip className="whitespace-nowrap" color={urgentes > 0 ? 'danger' : 'default'} size="sm" variant="soft">
+      {urgentes > 0 ? tr('Solo para ti: {0}', urgentes) : contar(propuestas, 'propuesta', 'propuestas')}
+    </Chip>
   );
 };
 

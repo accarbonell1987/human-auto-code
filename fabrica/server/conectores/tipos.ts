@@ -1,5 +1,5 @@
 import type { Idioma } from '../../compartido/idioma.ts';
-import type { Estado, Prioridad, Riesgo, Tarea } from '../../compartido/tipos.ts';
+import type { Estado, Prioridad, Riesgo, Tarea, Tipo } from '../../compartido/tipos.ts';
 
 /**
  * Un servicio externo puede cumplir hasta tres funciones, y cada conector
@@ -18,14 +18,18 @@ export type TareaNueva = {
   estado: Extract<Estado, 'Idea' | 'Lista'>;
   prioridad: Prioridad;
   riesgo: Riesgo;
-  /** Id de la tarea que tiene que integrarse antes. */
+  /** Sin él, Automático. */
+  tipo?: Tipo;
+  /** Id de la tarea que tiene que terminar antes. */
   depende?: string;
+  /** Id de la tarea de Revisar que la propone. */
+  revision?: string;
   /** Solo en proyectos de equipo. */
   persona?: string;
   cuartos?: string[];
 };
 
-export type CambioDeTarea = Partial<Pick<Tarea, 'estado' | 'prioridad' | 'riesgo' | 'pr' | 'persona'>>;
+export type CambioDeTarea = Partial<Pick<Tarea, 'estado' | 'prioridad' | 'riesgo' | 'tipo' | 'pr' | 'persona' | 'informe'>>;
 
 export type Registro = { cuando: number; texto: string };
 

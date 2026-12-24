@@ -1,4 +1,4 @@
-import { esperaA } from '../../compartido/tipos.ts';
+import { esperaA, terminada } from '../../compartido/tipos.ts';
 import type { Fijo } from '../../compartido/idioma.ts';
 import type { Proyecto, Tarea } from './mundo.ts';
 
@@ -77,7 +77,7 @@ export const frenos = (tareas: Tarea[]): Freno[] => {
       if (detras.length === 0) return [];
       if (t.estado === 'Idea') return freno('Sigue en Idea');
       if (t.estado === 'En pausa') return freno('Está en pausa');
-      if (t.estado !== 'Integrada' && t.p.pausado) return freno('Su proyecto está en pausa', { enProyectos: true });
+      if (!terminada(t) && t.p.pausado) return freno('Su proyecto está en pausa', { enProyectos: true });
       return [];
     })
     .sort((a, b) => b.detras.length - a.detras.length || (a.desde ?? Infinity) - (b.desde ?? Infinity) || 0);

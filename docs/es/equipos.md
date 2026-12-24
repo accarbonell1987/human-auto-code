@@ -92,6 +92,12 @@ Para elegir los cuartos, mira qué archivos cambian juntos en los últimos pull 
 
 Para sacar a alguien, quítale el acceso en GitHub y bórralo de `personas`.
 
+## Revisiones
+
+Una tarea de [Revisar](fabrica.md#tipo-de-trabajo) no toma ningún cuarto, así que nadie espera por ella. El informe y las tareas que propone se suben al repositorio y los ve todo el equipo.
+
+Un problema de seguridad que alguien podría aprovechar hoy **no se sube**. Lo ve solo quien hizo la revisión, en su tablero, y esa persona decide con quién compartirlo.
+
 ## Quién puede hacer qué
 
 | | Cualquiera del equipo | Quien administra |
@@ -107,6 +113,6 @@ Estas reglas cuidan el orden, no la seguridad. Quien puede escribir en el reposi
 
 - Crear o editar una tarea sube un commit a la rama de destino. Si está protegida, el equipo necesita permiso para subir ahí.
 - Entregas, el consumo y las revisiones muestran solo lo que hizo tu computadora.
-- Conviene que todos usen la misma versión del plugin.
+- Todos tienen que usar la misma versión del plugin. Antes de la 0.19 la fábrica no conoce las tareas de Revisar y las tomaría como un cambio.
 
 **Previsto, todavía no disponible:** una memoria de lecciones con su autor y contexto, un tablero común con los resultados de todos, un aviso antes de que dos cambios choquen y pasar una tarea a medio hacer a otra persona.

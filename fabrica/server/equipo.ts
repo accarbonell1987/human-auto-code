@@ -2,8 +2,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
-import type { Corrida, Proyecto, Tarea, VistaDeEquipo } from '../compartido/tipos.ts';
-import { editarNota, leerNotas, nombreDeArchivo } from './conectores/obsidian.ts';
+import { terminada, type Corrida, type Proyecto, type Tarea, type VistaDeEquipo } from '../compartido/tipos.ts';
+import { editarNota, leerNotas, nombreDeArchivo, tipoSiHay } from './conectores/obsidian.ts';
 import type { CambioDeTarea, TareaNueva } from './conectores/tipos.ts';
 import { git } from './copia.ts';
 import { crearLlaves, TIEMPOS, type Duenio, type Llave, type Tiempos } from './llaves.ts';
@@ -57,7 +57,7 @@ export const crearEquipo = (
       ...tarea,
       proyecto: proyecto.nombre,
       // Quién la hace lo dicen las llaves. En el archivo solo cuenta lo que decide una persona.
-      estado: tarea.estado === 'Idea' || tarea.estado === 'Integrada' ? tarea.estado : 'Lista',
+      estado: tarea.estado === 'Idea' || terminada(tarea) ? tarea.estado : 'Lista',
     }));
     avisos = lectura.avisos;
     try {
@@ -126,6 +126,34 @@ export const crearEquipo = (
       if (!tarea || !archivo) throw new Error('Esa tarea ya no existe.');
       return { [tarea.origen]: editarNota(archivo.contenido, { ...cambio(tarea), id }) };
     }).then(interpretar);
+
+  /** El archivo de una tarea nueva. Los que ya se usan van en `usados`, que se completa con este. */
+  const comoArchivo = (nueva: TareaNueva, id: string, usados: Set<string>): [string, string] => {
+    const titulo = nombreDeArchivo(nueva.titulo);
+    let origen = `${CARPETA_DE_TAREAS}${titulo}.md`;
+    for (let n = 2; usados.has(origen.toLowerCase()); n += 1) origen = `${CARPETA_DE_TAREAS}${titulo} ${n}.md`;
+    usados.add(origen.toLowerCase());
+    const enlazar = (otra?: string) => {
+      const tarea = tareas.find((t) => t.id === otra);
+      return tarea ? `[[${basename(tarea.origen, '.md')}]]` : '';
+    };
+    const propiedades = {
+      estado: nueva.estado,
+      prioridad: nueva.prioridad,
+      riesgo: nueva.riesgo,
+      ...tipoSiHay(nueva.tipo),
+      cuartos: nueva.cuartos ?? [],
+      persona: nueva.persona ?? '',
+      depende: enlazar(nueva.depende),
+      ...(nueva.revision ? { revision: enlazar(nueva.revision) } : {}),
+      aprobo: nueva.estado === 'Lista' ? persona : '',
+      creada: new Date().toISOString(),
+      id,
+    };
+    return [origen, `${editarNota('---\n---\n', propiedades)}\n${nueva.detalle.trim()}\n`];
+  };
+  const archivosUsados = () => new Set(tareas.map((t) => t.origen.toLowerCase()));
+  const idNuevo = () => `t-${randomBytes(4).toString('hex')}`;
 
   return {
     persona,
@@ -230,25 +258,10 @@ export const crearEquipo = (
       const titulo = nombreDeArchivo(nueva.titulo);
       if (!titulo) throw new Error('La tarea necesita un título.');
       if (llevaUnaClave(`${nueva.titulo}\n${nueva.detalle}`)) throw new Error('El texto parece llevar una clave y lo leería todo el equipo. Quítala y vuelve a crearla.');
-      const id = `t-${randomBytes(4).toString('hex')}`;
+      const id = idNuevo();
       await llaves.escribir(`docs(tareas): agrega "${titulo}" [skip ci]`, async () => {
         await interpretar();
-        const usados = new Set(tareas.map((t) => t.origen.toLowerCase()));
-        let origen = `${CARPETA_DE_TAREAS}${titulo}.md`;
-        for (let n = 2; usados.has(origen.toLowerCase()); n += 1) origen = `${CARPETA_DE_TAREAS}${titulo} ${n}.md`;
-        const antes = tareas.find((t) => t.id === nueva.depende);
-        const propiedades = {
-          estado: nueva.estado,
-          prioridad: nueva.prioridad,
-          riesgo: nueva.riesgo,
-          cuartos: nueva.cuartos ?? [],
-          persona: nueva.persona ?? '',
-          depende: antes ? `[[${basename(antes.origen, '.md')}]]` : '',
-          aprobo: nueva.estado === 'Lista' ? persona : '',
-          creada: new Date().toISOString(),
-          id,
-        };
-        return { [origen]: `${editarNota('---\n---\n', propiedades)}\n${nueva.detalle.trim()}\n` };
+        return Object.fromEntries([comoArchivo(nueva, id, archivosUsados())]);
       });
       await interpretar();
       const creada = tareas.find((t) => t.id === id);
@@ -256,8 +269,22 @@ export const crearEquipo = (
       return creada;
     },
 
-    cambiar: (id: string, cambio: CambioDeTarea) =>
+    cambiar: (id: string, cambio: Omit<CambioDeTarea, 'informe'>) =>
       cambiarArchivo(id, 'docs(tareas): cambia una tarea [skip ci]', () => ({ ...cambio, ...(cambio.estado === 'Lista' ? { aprobo: persona } : {}) })),
+
+    /** Una revisión termina con un solo commit: su informe y lo que propone, en Idea. */
+    entregarInforme: (id: string, informe: string, propuestas: TareaNueva[]) =>
+      llaves.escribir('docs(tareas): agrega el informe de una revisión [skip ci]', async () => {
+        await interpretar();
+        const tarea = tareas.find((t) => t.id === id);
+        const [archivo] = tarea ? await llaves.archivos(tarea.origen) : [];
+        if (!tarea || !archivo) throw new Error('Esa tarea ya no existe.');
+        const usados = archivosUsados();
+        return Object.fromEntries([
+          [tarea.origen, editarNota(archivo.contenido, { estado: 'Informe listo', id }, [], informe)],
+          ...propuestas.map((nueva) => comoArchivo(nueva, idNuevo(), usados)),
+        ]);
+      }).then(interpretar),
 
     /**
      * La tarea queda Integrada en su propia rama. Así el estado entra a la rama

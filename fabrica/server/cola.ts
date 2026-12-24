@@ -1,4 +1,4 @@
-import { esperaA, PRIORIDADES, type Corrida, type Proyecto, type Tarea } from '../compartido/tipos.ts';
+import { acabada, esperaA, PRIORIDADES, type Corrida, type Proyecto, type Tarea } from '../compartido/tipos.ts';
 
 export type Turno = { tarea: Tarea; proyecto: Proyecto; corrida: Corrida | null };
 
@@ -57,10 +57,10 @@ export const siguientes = (
     const proyecto = corrida ? (porId.get(corrida.proyectoId) ?? null) : proyectoDe(tarea, proyectos);
     if (!proyecto || proyecto.pausado || !reparto.tomable(tarea, proyecto)) return [];
     // Lo ya empezado sigue: una dependencia que se agrega después no lo corta.
-    if ((!corrida || corrida.estado === 'integrada') && esperaA(tarea, tareas).length > 0) return [];
+    if ((!corrida || acabada(corrida)) && esperaA(tarea, tareas).length > 0) return [];
     const puede = corrida
       ? (corrida.estado === 'pregunta' && corrida.respuesta !== '') ||
-        (corrida.estado === 'integrada' && tarea.estado === 'Lista') ||
+        (acabada(corrida) && tarea.estado === 'Lista') ||
         (corrida.estado === 'pausada' && (tarea.estado === 'Lista' || tarea.estado === 'En curso'))
       : tarea.estado === 'Lista';
     return puede ? [{ tarea, proyecto, corrida }] : [];

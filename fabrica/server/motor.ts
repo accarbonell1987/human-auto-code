@@ -1,20 +1,21 @@
 import { basename } from 'node:path';
 
-import { mostrar, type Idioma } from '../compartido/idioma.ts';
-import { crearPregunta, RIESGOS, type Corrida, type Entorno, type EnVivo, type Instantanea, type Pregunta, type Proyecto, type Tarea, type Tramo } from '../compartido/tipos.ts';
+import { mostrar, traducir, type Idioma } from '../compartido/idioma.ts';
+import { acabada, crearPregunta, PRIORIDADES, RIESGOS, terminada, type Corrida, type Entorno, type EnVivo, type Instantanea, type Pregunta, type Proyecto, type Tarea, type Tramo } from '../compartido/tipos.ts';
 import type { Agentes, Sesion } from './agentes.ts';
 import { controlNuevo, despliegueNuevo, versionesNuevas, type Almacen } from './almacen.ts';
+import { nombreDeArchivo, sinAcentos } from './conectores/obsidian.ts';
 import { proyectoDe, siguientes, type Reparto, type Turno } from './cola.ts';
 import type { CambioDeTarea, FuenteDeTareas, TareaNueva } from './conectores/tipos.ts';
 import { controlar, copiaDe, REINTENTAR, type Permisos, type Salida } from './control.ts';
-import { comprobarRepositorio, enCopiaDescartable, faltaEntregar, git, leerPaso, leerResultado, prepararCopia, vaciarBuzon } from './copia.ts';
+import { comprobarRepositorio, enCopiaDescartable, faltaEntregar, git, leerPaso, leerResultado, prepararCopia, vaciarBuzon, type Resultado } from './copia.ts';
 import { medirCambios } from './enVivo.ts';
 import { ENTORNOS, mirarVersion } from './entregas.ts';
 import { crearEquipo, type Equipo, type Necesidad } from './equipo.ts';
-import { destinoActual, destinoDe, verificacionDe, type Github } from './integrar.ts';
-import { enIdioma, mensajeCorregir, mensajeDecision, mensajeInicial, mensajeRespuesta, mensajeSeguir } from './mensajes.ts';
+import { descartar, destinoActual, destinoDe, verificacionDe, type Github } from './integrar.ts';
+import { enIdioma, mensajeCorregir, mensajeDecision, mensajeInicial, mensajeRespuesta, mensajeRevisar, mensajeSeguir, OTRA_VEZ_EL_INFORME } from './mensajes.ts';
 import { TIEMPOS, type Llave, type Tiempos } from './llaves.ts';
-import { esUsuario } from './plano.ts';
+import { esUsuario, llevaUnaClave } from './plano.ts';
 import { firmar, leerReceta, type Produccion } from './produccion.ts';
 import type { Revisores } from './revisores.ts';
 
@@ -26,6 +27,9 @@ const MAX_INTENTOS = 5;
 const ESPERA_ARRANQUE_MS = 30_000;
 /** Una sesión quieta y sin resultado puede estar esperando algo en segundo plano; pasado esto, no. */
 const MAX_QUIETA_MS = 10 * 60_000;
+
+/** Cuántas tareas propone como máximo una revisión. */
+const MAX_PROPUESTAS = 10;
 
 /** Cada cuánto se mide lo que va gastando un agente en marcha: lee conversaciones enteras. */
 const CADA_MEDIDA_MS = 60_000;
@@ -211,8 +215,18 @@ export const crearMotor = ({ almacen, agentes, revisores, github, produccion, fu
     anotar(corrida.tareaId, { estado: 'Necesita tu decisión' }, `Pregunta: ${pregunta.texto}`);
   };
 
+  /** Lo que todavía se puede hacer en un proyecto, sin contar una de sus tareas. */
+  const abiertasDe = (proyecto: Proyecto, menos: string) => tareas.filter((t) => t.id !== menos && !terminada(t) && proyectoDe(t, datos.proyectos) === proyecto);
+
+  const primerMensaje = (tarea: Tarea, proyecto: Proyecto, { tipo, rama, cuartos }: Corrida) => {
+    const equipo = equipoDe(proyecto.id);
+    if (tipo !== 'Revisar') return mensajeInicial({ ...tarea, tipo }, proyecto, rama, equipo?.carpetasDe(cuartos));
+    const abiertas = abiertasDe(proyecto, tarea.id).map((t) => t.titulo);
+    return mensajeRevisar(tarea, proyecto, abiertas, equipo?.carpetasDe(equipo.cuartosPedidos({ cuartos: [] })));
+  };
+
   const empezar = async ({ tarea, proyecto, corrida: anterior }: Turno, cuartos: string[] = []) => {
-    const reabierta = anterior?.estado === 'integrada';
+    const reabierta = anterior !== null && acabada(anterior);
     if (reabierta) datos.corridas = datos.corridas.filter((c) => c !== anterior);
     const previa = reabierta ? null : anterior;
     const corrida: Corrida = previa ?? {
@@ -232,6 +246,7 @@ export const crearMotor = ({ almacen, agentes, revisores, github, produccion, fu
       desde: 0,
       historial: anterior?.historial ?? [],
       ...controlNuevo(),
+      tipo: tarea.tipo,
       tramos: anterior?.tramos ?? [],
     };
     if (!previa) datos.corridas.push(corrida);
@@ -248,7 +263,7 @@ export const crearMotor = ({ almacen, agentes, revisores, github, produccion, fu
     try {
       Object.assign(corrida, await prepararCopia(proyecto.carpeta, proyecto.rama, tarea.id, corrida.rama));
       const texto = !corrida.sesion
-        ? mensajeInicial(tarea, proyecto, corrida.rama, equipoDe(proyecto.id)?.carpetasDe(cuartos)) + (respuesta ? `\n\nAviso de la persona: ${respuesta}` : '')
+        ? primerMensaje(tarea, proyecto, corrida) + (respuesta ? `\n\nAviso de la persona: ${respuesta}` : '')
         : respuesta
           ? delControl
             ? mensajeDecision(pregunta?.texto ?? '', respuesta, corrida.rama)
@@ -275,8 +290,8 @@ export const crearMotor = ({ almacen, agentes, revisores, github, produccion, fu
     corrida.agente = await agentes.lanzar({
       carpeta: corrida.carpeta,
       nombre: `fabrica-${corrida.tareaId}`,
-      mensaje: texto + enIdioma(datos.idioma),
-      modelo: tareas.find((t) => t.id === corrida.tareaId)?.riesgo === 'Alto' ? 'opus' : 'sonnet',
+      mensaje: texto + (corrida.tipo === 'Revisar' && corrida.sesion ? OTRA_VEZ_EL_INFORME : '') + enIdioma(datos.idioma),
+      modelo: corrida.tipo === 'Revisar' || tareas.find((t) => t.id === corrida.tareaId)?.riesgo === 'Alto' ? 'opus' : 'sonnet',
       ...(corrida.sesion ? { sesion: corrida.sesion } : {}),
     });
     corrida.estado = 'trabajando';
@@ -324,10 +339,21 @@ export const crearMotor = ({ almacen, agentes, revisores, github, produccion, fu
     const resultado = await leerResultado(corrida.carpeta);
     if (resultado?.estado === 'pregunta') return preguntar(corrida, resultado.pregunta);
 
+    const revisa = corrida.tipo === 'Revisar';
     const falta =
-      resultado && proyecto
-        ? await faltaEntregar(corrida.carpeta, proyecto.carpeta, proyecto.rama)
-        : 'La sesión terminó sin dejar un resultado.';
+      !resultado || !proyecto
+        ? 'La sesión terminó sin dejar un resultado.'
+        : !revisa
+          ? await faltaEntregar(corrida.carpeta, proyecto.carpeta, proyecto.rama)
+          : resultado.informe
+            ? ''
+            : 'Falta el informe.';
+    if (resultado && proyecto && revisa && !falta) {
+      // Si no se pudo guardar, el resultado sigue en la copia y se intenta de nuevo en el próximo ciclo.
+      return entregarInforme(corrida, proyecto, resultado).catch((error: unknown) => {
+        avisos.push(`No se pudo guardar el informe de "${tareas.find((t) => t.id === corrida.tareaId)?.titulo ?? ''}". ${mensaje(error)}`);
+      });
+    }
     if (resultado && !falta) {
       corrida.estado = 'control';
       corrida.paso = 'Control';
@@ -354,6 +380,46 @@ export const crearMotor = ({ almacen, agentes, revisores, github, produccion, fu
     } catch (error) {
       preguntar(corrida, crearPregunta(`No se pudo retomar el agente: ${mensaje(error)}`, ['Volver a intentar']));
     }
+  };
+
+  /** Una revisión termina acá: el informe queda en su tarea y cada hallazgo, como una Idea. No integra nada. */
+  const entregarInforme = async (corrida: Corrida, proyecto: Proyecto, { resumen, informe, hallazgos }: Extract<Resultado, { estado: 'listo' }>) => {
+    const tarea = tareas.find((t) => t.id === corrida.tareaId);
+    if (!tarea) return;
+    const equipo = equipoDe(proyecto.id);
+    // Lo que va al repositorio de un equipo lo lee más gente: ahí no va cómo atacar el producto ni una clave.
+    const reservados = equipo ? hallazgos.filter((h) => h.seguridad || llevaUnaClave(`${h.titulo}\n${h.detalle}`)) : [];
+    const comparable = (titulo: string) => sinAcentos(nombreDeArchivo(titulo));
+    const vistas = new Set(['', ...abiertasDe(proyecto, tarea.id).map((t) => comparable(t.titulo))]);
+    const cuartos = equipo?.vista().cuartos.map((c) => c.id) ?? [];
+    const propuestas = hallazgos
+      .toSorted((a, b) => PRIORIDADES.indexOf(a.prioridad) - PRIORIDADES.indexOf(b.prioridad))
+      .filter((h) => {
+        const clave = comparable(h.titulo);
+        if (reservados.includes(h) || vistas.has(clave)) return false;
+        vistas.add(clave);
+        return true;
+      })
+      .slice(0, MAX_PROPUESTAS)
+      .map(({ seguridad: _, ...h }): TareaNueva => ({ ...h, proyecto: proyecto.nombre, estado: 'Idea', revision: tarea.id, cuartos: h.cuartos.filter((c) => cuartos.includes(c)) }));
+
+    if (equipo) {
+      const publicable = !llevaUnaClave(informe) && !reservados.some((h) => informe.includes(h.titulo));
+      if (!publicable) reservados.push({ titulo: 'Informe completo', detalle: informe, tipo: 'Automático', riesgo: 'Alto', prioridad: 'Alta', cuartos: [], seguridad: true });
+      const suyo = publicable ? informe : traducir(datos.idioma, 'El informe tenía datos que no van en el repositorio. Lo tiene {0}.', equipo.nombrar(equipo.persona));
+      await equipo.entregarInforme(tarea.id, suyo, propuestas);
+      Object.assign(tarea, { estado: 'Informe listo', informe: suyo });
+    } else {
+      const origen = exigirFuente();
+      for (const propuesta of propuestas) tareas.push(await origen.crear(propuesta));
+    }
+    const { rama } = corrida;
+    Object.assign(corrida, { estado: 'informada', resumen, reservados, sinLeer: true, sinResultado: 0, rama: '' });
+    anotar(tarea.id, equipo ? {} : { estado: 'Informe listo', informe }, `Informe listo. Tareas propuestas: ${propuestas.length}. ${resumen}`);
+    await medir(corrida).catch(() => {});
+    await detener(corrida);
+    // Ya está todo guardado: una copia que no se pudo borrar solo ocupa lugar.
+    await descartar({ carpeta: corrida.carpeta, repositorio: proyecto.carpeta, rama: proyecto.rama }, rama).catch(() => {});
   };
 
   /** Cuándo se midió por última vez el consumo de cada tarea. */
@@ -444,7 +510,7 @@ export const crearMotor = ({ almacen, agentes, revisores, github, produccion, fu
   /** Lo que esta fábrica necesita seguir teniendo en un proyecto de equipo. */
   const necesidadesDe = (proyectoId: string, equipo: Equipo): Necesidad[] =>
     datos.corridas.flatMap((c) => {
-      if (c.proyectoId !== proyectoId || c.estado === 'integrada') return [];
+      if (c.proyectoId !== proyectoId || acabada(c)) return [];
       const tarea = equipo.tareas().find((t) => t.id === c.tareaId);
       // Si la persona la soltó, la pasó a otra o la dejó en Idea, queda para el equipo.
       if (c.estado === 'pausada' && (tarea?.estado !== 'Lista' || (tarea.persona && tarea.persona !== equipo.persona))) return [];
@@ -473,7 +539,7 @@ export const crearMotor = ({ almacen, agentes, revisores, github, produccion, fu
         if (corrida?.estado === 'integrada') {
           // La lectura puede ser de justo antes de integrar.
           if (tarea.estado !== 'Integrada' && corrida.entrega && !(await equipo.incluye(corrida.entrega.commit))) tarea.estado = 'Integrada';
-        } else if (corrida && tarea.estado === 'Integrada' && !ACTIVAS.includes(corrida.estado)) {
+        } else if (corrida && corrida.estado !== 'informada' && terminada(tarea) && !ACTIVAS.includes(corrida.estado)) {
           // La terminó otra persona. La copia de trabajo queda en el disco.
           datos.corridas = datos.corridas.filter((c) => c !== corrida);
         } else if (corrida && ACTIVAS.includes(corrida.estado)) {
@@ -504,8 +570,14 @@ export const crearMotor = ({ almacen, agentes, revisores, github, produccion, fu
     Object.assign(tarea, corrida.cambios, { estado: estadoEsperado(corrida) });
   };
 
+  /** Revisar no cambia nada: no le cierra ningún cuarto a nadie. */
+  const cuartosDe = (equipo: Equipo, tarea: Tarea) => (tarea.tipo === 'Revisar' ? [] : equipo.cuartosPedidos(tarea));
+
   const reparto: Reparto = {
-    cuartos: (tarea, proyecto) => equipoDe(proyecto.id)?.cuartosPedidos(tarea) ?? null,
+    cuartos: (tarea, proyecto) => {
+      const equipo = equipoDe(proyecto.id);
+      return equipo ? cuartosDe(equipo, tarea) : null;
+    },
     tomable: (tarea, proyecto) => {
       const equipo = equipoDe(proyecto.id);
       // Vale lo que aprobó el equipo: el riesgo que suba el agente pide más revisiones, no otro permiso.
@@ -519,7 +591,8 @@ export const crearMotor = ({ almacen, agentes, revisores, github, produccion, fu
     const equipo = equipoDe(turno.proyecto.id);
     if (!equipo) return empezar(turno);
     const { tarea, corrida } = turno;
-    const cuartos = corrida?.cuartos.length && corrida.estado !== 'integrada' ? corrida.cuartos : equipo.cuartosPedidos(tarea);
+    const viva = corrida && !acabada(corrida) ? corrida : null;
+    const cuartos = viva?.cuartos.length ? viva.cuartos : cuartosDe(equipo, { ...tarea, tipo: viva?.tipo ?? tarea.tipo });
     try {
       if (await equipo.tomarTarea(tarea.id, cuartos, 'trabajando')) return;
       // Al tomarla se leyó de nuevo: pudo cambiar o terminarse mientras tanto.
@@ -684,7 +757,7 @@ export const crearMotor = ({ almacen, agentes, revisores, github, produccion, fu
       if (equipo && (!equipo.cargado() || tareas.some((t) => t.id === corrida.tareaId))) continue;
       const tarea = tareas.find((t) => t.id === corrida.tareaId);
       if (!ACTIVAS.includes(corrida.estado) || tarea?.estado === estadoEsperado(corrida)) continue;
-      if (!tarea || tarea.estado === 'Idea' || tarea.estado === 'Integrada') {
+      if (!tarea || tarea.estado === 'Idea' || terminada(tarea)) {
         await soltar(corrida, tarea ? `Detenida: la pasaste a ${tarea.estado}.` : 'Detenida: su nota ya no está.');
       } else {
         anotar(corrida.tareaId, { estado: estadoEsperado(corrida) });
@@ -877,7 +950,7 @@ export const crearMotor = ({ almacen, agentes, revisores, github, produccion, fu
 
     elegirBoveda: (ruta: string) =>
       enOrden(async () => {
-        if (datos.corridas.some((c) => c.estado !== 'integrada')) {
+        if (datos.corridas.some((c) => !acabada(c))) {
           throw new Rechazo('Hay tareas empezadas en la bóveda actual. Termínalas antes de cambiarla.');
         }
         await prepararBoveda(ruta, datos.proyectos.map((p) => p.nombre));
@@ -969,7 +1042,7 @@ export const crearMotor = ({ almacen, agentes, revisores, github, produccion, fu
     quitarProyecto: (id: string) =>
       enOrden(async () => {
         const proyecto = exigirProyecto(id);
-        if (datos.corridas.some((c) => c.proyectoId === id && c.estado !== 'integrada')) {
+        if (datos.corridas.some((c) => c.proyectoId === id && !acabada(c))) {
           throw new Rechazo(`${proyecto.nombre} tiene tareas empezadas. Ponlo en pausa si no quieres que siga.`);
         }
         datos.proyectos = datos.proyectos.filter((p) => p.id !== id);
@@ -1019,7 +1092,8 @@ export const crearMotor = ({ almacen, agentes, revisores, github, produccion, fu
         const corrida = corridaDe(id);
         const equipo = equipoDeTarea(tarea);
         if (tarea.tiene) throw new Rechazo(`La tiene ${tarea.tiene} en su Mac.`);
-        if (cambio.estado === 'Idea' && tarea.estado !== 'Integrada') {
+        if (cambio.tipo && corrida && !acabada(corrida)) throw new Rechazo('La tarea ya empezó: su tipo de trabajo no cambia.');
+        if (cambio.estado === 'Idea' && !terminada(tarea)) {
           if (corrida && ACTIVAS.includes(corrida.estado) && !(await soltar(corrida, 'Detenida desde el tablero.'))) throw new Rechazo('Ya se está integrando: termina o se revierte sola.');
         } else if (cambio.estado && tarea.estado !== 'Idea' && tarea.estado !== 'Lista') {
           throw new Rechazo(`La tarea está ${tarea.estado}: ahora la mueve la fábrica.`);
@@ -1038,6 +1112,13 @@ export const crearMotor = ({ almacen, agentes, revisores, github, produccion, fu
         corrida.respuesta = respuesta;
         respondidas.set(id, Date.now());
         anotar(id, { estado: 'En curso' });
+        await publicar();
+      }),
+
+    marcarLeido: (id: string) =>
+      enOrden(async () => {
+        const corrida = corridaDe(id);
+        if (corrida) corrida.sinLeer = false;
         await publicar();
       }),
 

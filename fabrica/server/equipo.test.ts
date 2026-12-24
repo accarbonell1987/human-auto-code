@@ -379,3 +379,51 @@ test('no sube una tarea que lleva una clave', async (t) => {
   await assert.rejects(ana!.crear('Conectar', { detalle: `Usa ghp_${'a'.repeat(36)}` }), /clave/);
   assert.throws(() => enServidor('docs/auto-code/tareas/Conectar.md'));
 });
+
+test('una revisión no cierra cuartos, sube el informe para todos y se guarda lo que serviría para atacar', async (t) => {
+  const { fabricas: [ana, beto], servidor } = await equipo(t);
+  assert.ok(ana && beto);
+  await ana.crear('Revisar todo', { tipo: 'Revisar', cuartos: [] });
+  await ana.crear('Bloque nuevo');
+  await ana.vueltas();
+  assert.equal(ana.lanzadas.length, 2, 'construye en un cuarto mientras revisa');
+  assert.match(ana.lanzadas.find((l) => l.mensaje.startsWith('Revisa'))!.mensaje, /"cuartos"[^]*panel \(panel\)/);
+
+  const { carpeta } = ana.corrida('Revisar todo')!;
+  const hallazgos = [
+    { titulo: 'Se entra sin clave', detalle: 'Con el id de otro.', seguridad: true },
+    { titulo: 'La clave está en el código', detalle: 'password = "abcdefghijklmnop"' },
+    { titulo: 'El panel tarda', detalle: 'Mucho.', tipo: 'Error', cuartos: ['panel', 'sótano'] },
+  ];
+  await writeFile(join(carpeta, '.auto-code/fabrica/informe.md'), 'Todo bien, salvo el panel.');
+  await writeFile(join(carpeta, '.auto-code/fabrica/resultado.json'), JSON.stringify({ estado: 'listo', resumen: 'Hecho', hallazgos }));
+  for (const s of ana.sesiones) if (s.carpeta === carpeta) s.estado = 'terminada';
+  const commits = () => Number(git(servidor, 'rev-list', '--count', 'main'));
+  const antes = commits();
+  await ana.vueltas();
+  assert.equal(commits(), antes + 1, 'el informe y las tareas van juntos');
+  assert.deepEqual(ana.corrida('Revisar todo')?.reservados.map((h) => h.titulo), ['Se entra sin clave', 'La clave está en el código']);
+  assert.doesNotMatch(git(servidor, 'grep', '-h', '', 'main', '--', 'docs/auto-code/tareas'), /sin clave|abcdefgh/);
+
+  await beto.vueltas(2);
+  assert.equal(beto.ver('Revisar todo').estado, 'Informe listo');
+  assert.equal(beto.ver('Revisar todo').informe, 'Todo bien, salvo el panel.');
+  assert.deepEqual([beto.ver('El panel tarda').estado, beto.ver('El panel tarda').cuartos, beto.ver('El panel tarda').revision], ['Idea', ['panel'], beto.ver('Revisar todo').id]);
+  assert.equal(beto.lanzadas.length, 0);
+  await ana.vueltas(2);
+  assert.equal(ana.corrida('Revisar todo')?.estado, 'informada');
+});
+
+test('un informe que cuenta lo reservado tampoco se sube', async (t) => {
+  const { fabricas: [ana] } = await equipo(t, ['ana']);
+  assert.ok(ana);
+  await ana.crear('Revisar todo', { tipo: 'Revisar' });
+  await ana.vueltas();
+  const { carpeta } = ana.corrida('Revisar todo')!;
+  await writeFile(join(carpeta, '.auto-code/fabrica/informe.md'), 'Grave: Se entra sin clave.');
+  await writeFile(join(carpeta, '.auto-code/fabrica/resultado.json'), JSON.stringify({ estado: 'listo', resumen: 'x', hallazgos: [{ titulo: 'Se entra sin clave', seguridad: true }] }));
+  ana.sesiones[0]!.estado = 'terminada';
+  await ana.vueltas();
+  assert.equal(ana.ver('Revisar todo').informe, 'El informe tenía datos que no van en el repositorio. Lo tiene Ana.');
+  assert.equal(ana.corrida('Revisar todo')?.reservados.at(-1)?.detalle, 'Grave: Se entra sin clave.');
+});

@@ -138,7 +138,10 @@ export const Tareas = () => {
                     <Table.Cell className="pe-0">
                       <Marca etiqueta={tr('Seleccionar {0}', t.titulo)} />
                     </Table.Cell>
-                    <Table.Cell className="font-medium">{t.titulo}</Table.Cell>
+                    <Table.Cell className="font-medium">
+                      {t.titulo}
+                      {t.tipo !== 'Automático' && <span className="block text-sm font-normal text-muted">{tr(t.tipo)}</span>}
+                    </Table.Cell>
                     <Table.Cell>
                       <span className="flex items-center gap-2">
                         <Sello p={t.p} />
@@ -164,7 +167,7 @@ export const Tareas = () => {
               <Sello p={t.p} />
               <span className="min-w-0 flex-1">
                 <Label className="block break-words whitespace-normal">{t.titulo}</Label>
-                <Description>{tr('Prioridad {0}', tr(t.prioridad).toLowerCase())}</Description>
+                <Description>{[...(t.tipo === 'Automático' ? [] : [tr(t.tipo)]), tr('Prioridad {0}', tr(t.prioridad).toLowerCase())].join(' · ')}</Description>
               </span>
               <EstadoChip estado={t.estado} />
             </ListBox.Item>

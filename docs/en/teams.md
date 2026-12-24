@@ -92,6 +92,12 @@ To choose rooms, look at which files change together in recent pull requests. Wi
 
 To remove someone, take away their access on GitHub and delete them from `personas`.
 
+## Reviews
+
+A [Review](factory.md#type-of-work) task takes no room, so nobody waits for it. Its report and the tasks it proposes are pushed to the repository, where the whole team sees them.
+
+A security problem that someone could exploit today **is not pushed**. Only the person who ran the review sees it, on their board, and they decide who to share it with.
+
 ## Who can do what
 
 | | Anyone on the team | Administrator |
@@ -107,6 +113,6 @@ These rules keep order; they are not security. Anyone with write access to the r
 
 - Creating or editing a task pushes a commit to the target branch. If it is protected, the team needs permission to push there.
 - Deliveries, usage and reviews show only what your own computer did.
-- Everyone should use the same version of the plugin.
+- Everyone has to use the same version of the plugin. Before 0.19 the factory does not know Review tasks and would take them as a change.
 
 **Planned, not available yet:** a memory of lessons with their author and context, a common board with everyone's results, a warning before two changes collide, and handing a half-done task to another person.

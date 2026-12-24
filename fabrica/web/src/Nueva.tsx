@@ -1,11 +1,11 @@
 import { Button, Checkbox, CheckboxGroup, Chip, Description, Input, Label, Modal, Switch, TextArea, TextField } from '@heroui/react';
 import { useState } from 'react';
 
-import { RIESGOS, type Prioridad, type Riesgo } from '../../compartido/tipos.ts';
+import { RIESGOS, terminada, type Prioridad, type Riesgo, type Tipo } from '../../compartido/tipos.ts';
 import { useAccion } from './api.ts';
 import { tr } from './idioma.ts';
 import { useMundo, type Proyecto } from './mundo.ts';
-import { comoOpciones, Elegir } from './piezas.tsx';
+import { comoOpciones, Elegir, ElegirTipo } from './piezas.tsx';
 
 const PRIORIDAD = /(^|\s)!(alta|media|baja|high|medium|low)\b/i;
 const DE_INGLES: Record<string, Prioridad> = { high: 'Alta', medium: 'Media', low: 'Baja' };
@@ -29,6 +29,7 @@ export const Nueva = ({ abierta, cerrar }: { abierta: boolean; cerrar: () => voi
   const [detalle, setDetalle] = useState('');
   const [manual, setManual] = useState('');
   const [riesgo, setRiesgo] = useState<Riesgo>('Medio');
+  const [tipo, setTipo] = useState<Tipo>('Automático');
   const [depende, setDepende] = useState('');
   const [cuartos, setCuartos] = useState<string[]>([]);
   const [persona, setPersona] = useState('');
@@ -37,17 +38,19 @@ export const Nueva = ({ abierta, cerrar }: { abierta: boolean; cerrar: () => voi
   const { p: escrito, titulo, prioridad } = leer(texto, proyectos);
   const p = escrito ?? proyectos.find((x) => x.id === (manual || filtro)) ?? proyectos[0];
   // Las del mismo proyecto primero: casi siempre es una de ellas.
-  const previas = tareas.filter((t) => t.estado !== 'Integrada').sort((a, b) => Number(b.p === p) - Number(a.p === p) || a.titulo.localeCompare(b.titulo, 'es'));
+  const previas = tareas.filter((t) => !terminada(t)).sort((a, b) => Number(b.p === p) - Number(a.p === p) || a.titulo.localeCompare(b.titulo, 'es'));
   const equipo = p?.equipo;
+  const revisa = tipo === 'Revisar';
   // Los de otro proyecto no valen si se cambia después de elegirlos.
-  const suyos = cuartos.filter((c) => equipo?.cuartos.some(({ id }) => id === c));
+  const suyos = revisa ? [] : cuartos.filter((c) => equipo?.cuartos.some(({ id }) => id === c));
   const quien = equipo?.personas.some(({ id }) => id === persona) ? persona : '';
   const crear = async () => {
     if (!titulo || !p) return;
-    if (!(await enviar('POST', 'tareas', { titulo, detalle, proyecto: p.nombre, prioridad, riesgo, depende, cuartos: suyos, persona: quien, estado: ya ? 'Lista' : 'Idea' }))) return;
+    if (!(await enviar('POST', 'tareas', { titulo, detalle, proyecto: p.nombre, prioridad, riesgo: revisa ? 'Bajo' : riesgo, tipo, depende, cuartos: suyos, persona: quien, estado: ya ? 'Lista' : 'Idea' }))) return;
     setTexto('');
     setDetalle('');
     setRiesgo('Medio');
+    setTipo('Automático');
     setDepende('');
     setCuartos([]);
     setPersona('');
@@ -78,12 +81,14 @@ export const Nueva = ({ abierta, cerrar }: { abierta: boolean; cerrar: () => voi
                     <Description>{tr('Con el proyecto adelante y !alta, !media o !baja, se completa solo.')}</Description>
                   </TextField>
                   <TextField value={detalle} variant="secondary" onChange={setDetalle}>
-                    <Label>{tr('Cómo se sabe que está bien')}</Label>
+                    <Label>{tr(revisa ? 'Qué mirar' : 'Cómo se sabe que está bien')}</Label>
                     <TextArea rows={4} />
+                    {revisa && <Description>{tr('Una parte del producto o algo que te preocupa. Vacío, lo revisa entero.')}</Description>}
                   </TextField>
+                  <ElegirTipo valor={tipo} alElegir={setTipo} />
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Elegir deshabilitado={escrito !== undefined} etiqueta={tr('Proyecto')} opciones={proyectos.map((x) => ({ id: x.id, texto: x.nombre }))} valor={p.id} alElegir={setManual} />
-                    <Elegir etiqueta={tr('Riesgo')} opciones={comoOpciones(RIESGOS)} valor={riesgo} alElegir={setRiesgo} />
+                    {!revisa && <Elegir etiqueta={tr('Riesgo')} opciones={comoOpciones(RIESGOS)} valor={riesgo} alElegir={setRiesgo} />}
                   </div>
                   {previas.length > 0 && (
                     <Elegir
@@ -95,7 +100,7 @@ export const Nueva = ({ abierta, cerrar }: { abierta: boolean; cerrar: () => voi
                   )}
                   {equipo && (
                     <>
-                      {equipo.cuartos.length > 1 && (
+                      {equipo.cuartos.length > 1 && !revisa && (
                         <CheckboxGroup value={suyos} onChange={setCuartos}>
                           <Label>{tr('Qué cuartos toca')}</Label>
                           <Description>{tr('Nadie más trabaja ahí mientras se hace. Sin ninguno, toma el proyecto entero.')}</Description>

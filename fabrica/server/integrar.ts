@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as esperar } from 'node:timers/promises';
 
-import { base, git, ramaLibre } from './copia.ts';
+import { base, git, quitarCopiaDePaso, ramaLibre } from './copia.ts';
 import { ejecutar } from './ejecutar.ts';
 import { CARPETA_DE_TAREAS } from './plano.ts';
 
@@ -179,6 +179,12 @@ const borrarRama = async (repositorio: string, rama: string) => {
 export const limpiar = async ({ carpeta, repositorio }: Lugar, rama: string) => {
   await git(repositorio, 'worktree', 'remove', carpeta).catch(() => {});
   await borrarRama(repositorio, rama);
+};
+
+/** Quita la copia y la rama de una tarea que no integra nada, con lo que haya quedado adentro. */
+export const descartar = async ({ carpeta, repositorio }: Lugar, rama: string) => {
+  await quitarCopiaDePaso(repositorio, carpeta);
+  if (rama.startsWith('fabrica/')) await git(repositorio, 'branch', '-D', rama).catch(() => {});
 };
 
 type EstadoPr = {

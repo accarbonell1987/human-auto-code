@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { extname, isAbsolute, join, normalize } from 'node:path';
 
 import { IDIOMAS } from '../compartido/idioma.ts';
-import { PRIORIDADES, RIESGOS } from '../compartido/tipos.ts';
+import { PRIORIDADES, RIESGOS, TIPOS as TIPOS_DE_TRABAJO } from '../compartido/tipos.ts';
 import { Rechazo, type Motor } from './motor.ts';
 
 const TIPOS: Record<string, string> = {
@@ -150,6 +150,7 @@ export const crearServidor = (motor: Motor, estaticos: string) => {
           estado: uno(cuerpo, 'estado', ['Idea', 'Lista']),
           prioridad: uno(cuerpo, 'prioridad', PRIORIDADES),
           riesgo: uno(cuerpo, 'riesgo', RIESGOS),
+          tipo: 'tipo' in cuerpo ? uno(cuerpo, 'tipo', TIPOS_DE_TRABAJO) : 'Automático',
           depende: texto(cuerpo, 'depende', 200, false),
           persona: texto(cuerpo, 'persona', 60, false),
           cuartos: varios(cuerpo, 'cuartos'),
@@ -159,10 +160,13 @@ export const crearServidor = (motor: Motor, estaticos: string) => {
           ...('estado' in cuerpo ? { estado: uno(cuerpo, 'estado', ['Idea', 'Lista']) } : {}),
           ...('prioridad' in cuerpo ? { prioridad: uno(cuerpo, 'prioridad', PRIORIDADES) } : {}),
           ...('riesgo' in cuerpo ? { riesgo: uno(cuerpo, 'riesgo', RIESGOS) } : {}),
+          ...('tipo' in cuerpo ? { tipo: uno(cuerpo, 'tipo', TIPOS_DE_TRABAJO) } : {}),
           ...('persona' in cuerpo ? { persona: texto(cuerpo, 'persona', 60, false) } : {}),
         });
       case 'POST tareas/:id/respuesta':
         return motor.responder(id, texto(cuerpo, 'respuesta', 5000));
+      case 'POST tareas/:id/leido':
+        return motor.marcarLeido(id);
       case 'DELETE tareas/:id/respuesta':
         return motor.deshacerRespuesta(id);
       default:

@@ -26,7 +26,7 @@ const tarea = (id: string, p: string, extra: Partial<Tarea> = {}): Tarea => ({
   detalle: '',
   estado: 'Lista',
   prioridad: 'Media',
-  riesgo: 'Medio',
+  tipo: 'Automático', informe: '', revision: '', riesgo: 'Medio',
   pr: '',
   creada: 1,
   origen: '',

@@ -20,7 +20,7 @@ Después, en el tablero:
 
 1. **Registra un proyecto:** su carpeta, la rama donde se integra y el comando que lo verifica.
 2. **Elige dónde viven sus tareas:** en Obsidian, como notas, o en el repositorio del proyecto. Lo segundo sirve para una persona o para [un equipo](equipos.md).
-3. **Crea una tarea**, con su riesgo, y déjala en Lista.
+3. **Crea una tarea**, con su [tipo de trabajo](#tipo-de-trabajo) y su riesgo, y déjala en Lista.
 
 Abre cada proyecto una vez con `claude` antes de registrarlo y acepta el aviso de confianza.
 
@@ -47,15 +47,35 @@ flowchart LR
 
 Cuando un agente tiene una pregunta, ves el motivo y el efecto de cada opción. En macOS también te llega una notificación.
 
+### Tipo de trabajo
+
+Cada tarea dice cómo se hace. Si no eliges nada, es Automático.
+
+| Tipo | Qué hace el agente | Comando que sigue |
+|---|---|---|
+| Automático | Mira el pedido y decide si es un error o un cambio | `fix` o `change` |
+| Cambio | Agrega, cambia o quita algo que hace el producto | `change` |
+| Error | Encuentra la causa, la corrige y deja un test | `fix` |
+| Pantalla | Diseña o rediseña una pantalla y la prueba en móvil y escritorio | `interface` |
+| Simplificar | Ordena el código sin cambiar lo que hace el producto | `simplify` |
+| Revisar | No cambia nada: entrega un informe y propone tareas | `review`, solo informe |
+
+- El tipo queda fijo cuando la tarea empieza. Si no encaja, el agente te pregunta en vez de forzarlo.
+- Cuánto se revisa lo sigue decidiendo el riesgo. En Simplificar, el evaluador comprueba además que todo se comporte igual.
+- Para un producto nuevo o una versión que se publica con etiqueta, usa los comandos del plugin.
+
+**Revisar** termina en **Informe listo**, no en Integrada. El informe se lee en la tarea. Hasta diez hallazgos quedan como Ideas, con su tipo y su riesgo sugeridos: nada empieza hasta que tú las pases a Lista. Una tarea que espera a una revisión empieza cuando el informe está listo.
+
 ### Si tus tareas están en Obsidian
 
-La fábrica crea una plantilla, una tabla y un Kanban. El Kanban necesita Obsidian 1.14 o más nuevo. También puedes escribir la dependencia en la nota, con un enlace, un título o una lista, incluso de otro proyecto:
+La fábrica crea una plantilla, una tabla y un Kanban. El Kanban necesita Obsidian 1.14 o más nuevo. También puedes escribir en la nota el tipo de trabajo y la dependencia, esta con un enlace, un título o una lista, incluso de otro proyecto:
 
 ```yaml
 depende: "[[Otra tarea]]"
+tipo: Error
 ```
 
-La nota es el original. La fábrica cambia solo sus propiedades y agrega un registro al final.
+La nota es el original. La fábrica cambia solo sus propiedades y agrega al final un registro y, si fue una revisión, su informe.
 
 ## Cuánto se revisa
 
@@ -128,7 +148,7 @@ Las copias quedan en `~/.human-auto-code/fabrica/copias/` y no se borran solas. 
 - Se actualiza con el plugin: después de actualizarlo, vuelve a escribir `/human-auto-code:factory`. Tus proyectos y tareas quedan en `~/.human-auto-code/fabrica/` y no se tocan.
 - Con varias cuentas en la CLI de GitHub, cada proyecto usa la que puede escribir en su repositorio.
 - Los agentes usan tu cuenta de Claude, con permisos en modo `auto` y sin los servidores MCP del proyecto.
-- El código se escribe con Sonnet, o con Opus si el riesgo es Alto. Las revisiones siempre van con Opus.
+- El código se escribe con Sonnet, o con Opus si el riesgo es Alto. Las revisiones y las tareas de Revisar siempre van con Opus.
 - Mientras hay trabajo, no deja que la Mac se duerma. Deja la tapa abierta y el cargador conectado.
 - **Entregas**, la primera pantalla, muestra qué se terminó, qué llegó a cada entorno y qué está frenado. Si tu proyecto lo publica otro sistema, pon en sus ajustes una dirección que devuelva el commit publicado, como `{"version": "1.4.0+0a1b2c3"}`.
 - Si falla la red o GitHub, reintenta al minuto, a los 3 y a los 10 antes de preguntarte.

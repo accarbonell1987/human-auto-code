@@ -1,11 +1,11 @@
 import { Button, Disclosure, Drawer } from '@heroui/react';
 import { useEffect, useState } from 'react';
 
-import { esperaA, PRIORIDADES, RIESGOS } from '../../compartido/tipos.ts';
+import { acabada, esperaA, PRIORIDADES, RIESGOS, terminada } from '../../compartido/tipos.ts';
 import { accion } from './api.ts';
 import { formatos, mostrar, tr } from './idioma.ts';
 import { describirConsumo, mover, ocupada, sePuedeMover, sinMarcas, useMundo, type Tarea } from './mundo.ts';
-import { comoOpciones, Elegir, EstadoChip, Pruebas, Responder, Sello, Vivo } from './piezas.tsx';
+import { Aviso, comoOpciones, Elegir, ElegirTipo, EstadoChip, Otra, Pruebas, Responder, Sello, Vivo } from './piezas.tsx';
 import { Texto } from './Texto.tsx';
 
 const ENLACE = 'text-accent-soft-foreground underline underline-offset-2 [overflow-wrap:anywhere]';
@@ -34,9 +34,12 @@ const Contenido = ({ t, cerrar }: { t: Tarea; cerrar: () => void }) => {
   const { corrida, pregunta } = t;
   const { equipo } = t.p;
   // La otra Mac trabaja con lo que ya leyó.
-  const fija = t.estado === 'En otra Mac' || t.estado === 'Integrada';
-  const { tareas, abrir } = useMundo();
-  const falta = t.estado === 'Integrada' ? [] : esperaA(t, tareas);
+  const fija = t.estado === 'En otra Mac' || terminada(t);
+  const { tareas } = useMundo();
+  const revisa = t.tipo === 'Revisar';
+  const propuestas = tareas.filter((x) => x.revision === t.id).sort((a, b) => PRIORIDADES.indexOf(a.prioridad) - PRIORIDADES.indexOf(b.prioridad));
+  const madre = tareas.find((x) => x.id === t.revision);
+  const falta = terminada(t) ? [] : esperaA(t, tareas);
   const cambiar = (cambio: object) => accion('PATCH', `tareas/${t.id}`, cambio);
   return (
     <>
@@ -67,7 +70,38 @@ const Contenido = ({ t, cerrar }: { t: Tarea; cerrar: () => void }) => {
         {t.estado === 'Aprobada' && (
           <p className="text-pretty">{tr('Pasó todas las revisiones. Integrarla la publica, y producción sigue bloqueada en este proyecto.')}</p>
         )}
-        {corrida?.resumen && (
+        {corrida && corrida.reservados.length > 0 && (
+          <Aviso titulo={tr('Solo para ti')}>
+            <p>{tr('Son problemas de seguridad que alguien podría aprovechar. No se subieron al repositorio: decide tú con quién compartirlos.')}</p>
+            <ul className="mt-3 grid gap-3">
+              {corrida.reservados.map((h) => (
+                <li key={h.titulo}>
+                  <strong className="font-semibold">{mostrar(h.titulo)}</strong>
+                  <Texto>{h.detalle}</Texto>
+                </li>
+              ))}
+            </ul>
+          </Aviso>
+        )}
+        {t.informe && (
+          <section>
+            <h3 className="mb-1 font-semibold">{tr('Informe')}</h3>
+            <Texto>{t.informe}</Texto>
+          </section>
+        )}
+        {propuestas.length > 0 && (
+          <section>
+            <h3 className="mb-1 font-semibold">{tr('Tareas propuestas')}</h3>
+            <ul className="-mx-2 grid">
+              {propuestas.map((x) => (
+                <li key={x.id}>
+                  <Otra tarea={x} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {corrida?.resumen && !t.informe && (
           <section>
             <h3 className="mb-1 font-semibold">{tr('Qué hizo el agente')}</h3>
             <Texto>{corrida.resumen}</Texto>
@@ -86,9 +120,7 @@ const Contenido = ({ t, cerrar }: { t: Tarea; cerrar: () => void }) => {
                 return (
                   <li key={id}>
                     {otra ? (
-                      <Button fullWidth className="h-auto min-h-10 justify-start gap-2.5 px-2 py-2 text-left whitespace-normal" variant="ghost" onPress={() => abrir(id)}>
-                        <Sello p={otra.p} /> <span className="min-w-0 flex-1">{otra.titulo}</span> <EstadoChip estado={otra.estado} />
-                      </Button>
+                      <Otra tarea={otra} />
                     ) : (
                       <p className="px-2 py-2 text-danger-soft-foreground">{tr('"{0}" no existe. Corrige la propiedad depende de la nota.', id)}</p>
                     )}
@@ -98,9 +130,18 @@ const Contenido = ({ t, cerrar }: { t: Tarea; cerrar: () => void }) => {
             </ul>
           </section>
         )}
+        {madre && (
+          <section>
+            <h3 className="mb-1 font-semibold">{tr('La propuso una revisión')}</h3>
+            <div className="-mx-2">
+              <Otra tarea={madre} />
+            </div>
+          </section>
+        )}
+        <ElegirTipo deshabilitado={fija || (corrida !== null && !acabada(corrida))} valor={t.tipo} alElegir={(tipo) => cambiar({ tipo })} />
         <div className="grid grid-cols-2 gap-3">
           <Elegir deshabilitado={fija} etiqueta={tr('Prioridad')} opciones={comoOpciones(PRIORIDADES)} valor={t.prioridad} alElegir={(prioridad) => cambiar({ prioridad })} />
-          <Elegir deshabilitado={fija} etiqueta={tr('Riesgo')} opciones={comoOpciones(RIESGOS)} valor={t.riesgo} alElegir={(riesgo) => cambiar({ riesgo })} />
+          {!revisa && <Elegir deshabilitado={fija} etiqueta={tr('Riesgo')} opciones={comoOpciones(RIESGOS)} valor={t.riesgo} alElegir={(riesgo) => cambiar({ riesgo })} />}
         </div>
         {equipo && (
           <div className="grid gap-3">
@@ -111,15 +152,19 @@ const Contenido = ({ t, cerrar }: { t: Tarea; cerrar: () => void }) => {
               valor={t.persona}
               alElegir={(persona) => cambiar({ persona })}
             />
-            <p className="text-sm">
-              <span className="text-muted">{tr('Cuartos')}:</span> {t.cuartos.map((c) => (c === 'pasillo' ? tr('Pasillo') : c)).join(', ') || tr('El proyecto entero')}
-            </p>
+            {!revisa && (
+              <p className="text-sm">
+                <span className="text-muted">{tr('Cuartos')}:</span> {t.cuartos.map((c) => (c === 'pasillo' ? tr('Pasillo') : c)).join(', ') || tr('El proyecto entero')}
+              </p>
+            )}
           </div>
         )}
-        <section>
-          <h3 className="mb-2 font-semibold">{tr('Revisiones')}</h3>
-          <Pruebas tarea={t} />
-        </section>
+        {!revisa && (
+          <section>
+            <h3 className="mb-2 font-semibold">{tr('Revisiones')}</h3>
+            <Pruebas tarea={t} />
+          </section>
+        )}
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
           {t.pr && (
             <>
@@ -172,7 +217,19 @@ const Contenido = ({ t, cerrar }: { t: Tarea; cerrar: () => void }) => {
           </Disclosure>
         )}
       </Drawer.Body>
-      {t.estado !== 'Integrada' && (
+      {corrida?.sinLeer && (
+        <Drawer.Footer>
+          <Button
+            onPress={() => {
+              void accion('POST', `tareas/${t.id}/leido`, {});
+              cerrar();
+            }}
+          >
+            {tr('Ya lo leí')}
+          </Button>
+        </Drawer.Footer>
+      )}
+      {!terminada(t) && (
         <Drawer.Footer>
           {sePuedeMover(t, 'Lista') && <Button onPress={() => mover([t], 'Lista')}>{tr('Pasar a Lista')}</Button>}
           {sePuedeMover(t, 'Idea') && (

@@ -1090,3 +1090,88 @@ test('sabe qué se publicó por fuera de la fábrica por la dirección que dice 
   assert.match((await mirar()).error, /no dice ningún commit/);
   assert.match((await mirar('http://127.0.0.1:1/')).error, /No respondió/);
 });
+
+const HALLAZGOS = [
+  { titulo: 'Simplificar el carrito', detalle: 'Se repite.', tipo: 'Simplificar', riesgo: 'Bajo', prioridad: 'Baja' },
+  { titulo: 'El total: suma mal', detalle: 'Con 3 productos da 2.', tipo: 'Error', riesgo: 'Alto', prioridad: 'Alta', seguridad: true },
+  { titulo: 'el total  suma mal', detalle: 'Repetido.', prioridad: 'Media' },
+  { titulo: 'Pagar en cuotas', detalle: 'Ya está anotada.', tipo: 'Cambio' },
+  { titulo: 'Otra revisión', detalle: '', tipo: 'Revisar', riesgo: 'Enorme' },
+  { detalle: 'Sin título.' },
+];
+
+test('revisar deja el informe en la tarea, propone Ideas sin repetir y no integra nada', async (t) => {
+  const { motor, repo, base, corrida: _, lanzadas, terminar, pedidos, abrir } = await crear(t);
+  await motor.pausar(true);
+  const revision = await motor.crearTarea({ proyecto: 'Tienda', titulo: 'Revisar la compra', detalle: 'Solo el pago.', estado: 'Lista', prioridad: 'Alta', riesgo: 'Bajo', tipo: 'Revisar' });
+  const despues = await motor.crearTarea({ proyecto: 'Tienda', titulo: 'Después de revisar', detalle: '', estado: 'Lista', prioridad: 'Alta', riesgo: 'Bajo', depende: revision.id });
+  await motor.pausar(false);
+  const antes = git(repo, 'rev-parse', 'main');
+  const ver = (id: string, m = motor) => m.instantanea().tareas.find((x) => x.id === id);
+  const suya = () => motor.instantanea().corridas.find((c) => c.tareaId === revision.id);
+
+  await motor.ciclo();
+  assert.equal(lanzadas.length, 1);
+  assert.match(lanzadas[0]!.mensaje, /`human-auto-code:review` en modo solo informe/);
+  assert.match(lanzadas[0]!.mensaje, /No las propongas otra vez[^]*- Pagar en cuotas/);
+  assert.equal(lanzadas[0]!.modelo, 'opus');
+  await assert.rejects(motor.cambiarTarea(revision.id, { tipo: 'Cambio' }), /ya empezó/);
+
+  // Sin informe no terminó, aunque diga que sí.
+  await terminar({ estado: 'listo', resumen: 'x', hallazgos: HALLAZGOS });
+  await motor.ciclo();
+  assert.match(lanzadas.at(-1)!.mensaje, /Falta el informe\.[^]*vuelve a dejar también informe\.md/);
+  const { carpeta, rama } = suya()!;
+  await writeFile(join(carpeta, '.auto-code/fabrica/informe.md'), '# Estado\n\nEl pago anda.\n\n## Hallazgos\n\n- Uno\n');
+  await terminar({ estado: 'listo', resumen: 'El pago anda.', hallazgos: HALLAZGOS }, { commit: true });
+  await motor.ciclo();
+  assert.equal(suya()?.estado, 'informada');
+  assert.equal(suya()?.sinLeer, true);
+  assert.equal(suya()?.entrega, null);
+  assert.deepEqual(pedidos, []);
+  assert.equal(git(repo, 'rev-parse', 'main'), antes);
+  assert.equal(existsSync(carpeta), false);
+  assert.equal(git(repo, 'branch', '--list', rama), '');
+
+  await motor.ciclo();
+  assert.equal(ver(revision.id)?.estado, 'Informe listo');
+  assert.equal(ver(revision.id)?.detalle, 'Solo el pago.');
+  assert.match(ver(revision.id)?.informe ?? '', /^# Estado[^]*## Hallazgos\n\n- Uno$/);
+  const nota = await readFile(join(base, 'boveda', revision.origen), 'utf8');
+  assert.match(nota, /## Informe de la fábrica[^]*- Uno\n\n?## Registro de la fábrica[^]*Informe listo\. Tareas propuestas: 3\./);
+  const propuestas = motor.instantanea().tareas.filter((x) => x.revision === revision.id);
+  assert.deepEqual(propuestas.map((x) => [x.titulo, x.estado, x.tipo, x.riesgo]).sort(), [
+    ['El total suma mal', 'Idea', 'Error', 'Alto'],
+    ['Otra revisión', 'Idea', 'Automático', 'Medio'],
+    ['Simplificar el carrito', 'Idea', 'Simplificar', 'Bajo'],
+  ]);
+  // La que esperaba el informe ya puede empezar.
+  assert.equal(motor.instantanea().corridas.find((c) => c.tareaId === despues.id)?.estado, 'trabajando');
+
+  await motor.marcarLeido(revision.id);
+  assert.equal(suya()?.sinLeer, false);
+  assert.equal((await abrir()).instantanea().corridas.find((c) => c.tareaId === revision.id)?.estado, 'informada');
+});
+
+test('una revisión propone como mucho diez tareas, las más graves primero', async (t) => {
+  const { motor, tarea, corrida, terminar } = await crear(t);
+  await motor.cambiarTarea(tarea.id, { tipo: 'Revisar' });
+  await motor.ciclo();
+  await motor.ciclo();
+  await writeFile(join(corrida().carpeta, '.auto-code/fabrica/informe.md'), 'Bien.');
+  await terminar({ estado: 'listo', resumen: 'x', hallazgos: Array.from({ length: 14 }, (_, i) => ({ titulo: `H${i}`, prioridad: i === 13 ? 'Alta' : 'Baja' })) });
+  await motor.ciclo();
+  const titulos = motor.instantanea().tareas.filter((x) => x.revision === tarea.id).map((x) => x.titulo);
+  assert.equal(titulos.length, 10);
+  assert.ok(titulos.includes('H13') && !titulos.includes('H9'));
+});
+
+test('cada tipo le dice al agente qué skill usar, y el evaluador de una simplificación mira que nada cambie', async (t) => {
+  const { motor, tarea, lanzadas, mensajes, entregar } = await crear(t);
+  assert.equal(motor.instantanea().tareas[0]?.tipo, 'Automático');
+  await motor.cambiarTarea(tarea.id, { tipo: 'Simplificar' });
+  await entregar();
+  assert.match(lanzadas[0]!.mensaje, /`human-auto-code:simplify`: la persona eligió el tipo Simplificar[^]*termina con el estado `pregunta`/);
+  assert.doesNotMatch(lanzadas[0]!.mensaje, /human-auto-code:fix/);
+  assert.equal(mensajes.filter((m) => /seguir haciendo exactamente lo mismo/.test(m)).length, 1);
+});

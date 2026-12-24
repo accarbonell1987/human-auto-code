@@ -2,8 +2,10 @@ import { toast } from '@heroui/react';
 import { createContext, useContext, useEffect, useState } from 'react';
 
 import {
+  acabada,
   EXIGIDAS,
   REVISIONES,
+  terminada,
   type Consumo,
   type Corrida,
   type EnVivo,
@@ -19,7 +21,7 @@ import { accion } from './api.ts';
 import { formatos, tr } from './idioma.ts';
 
 /** Dónde está una tarea para quien mira: junta lo que dice la nota y lo que hace la fábrica. */
-export const ESTADOS = ['Tu decisión', 'En curso', 'Control', 'En otra Mac', 'Aprobada', 'Por retomar', 'En pausa', 'Lista', 'Idea', 'Integrada'] as const;
+export const ESTADOS = ['Tu decisión', 'En curso', 'Control', 'En otra Mac', 'Aprobada', 'Por retomar', 'En pausa', 'Lista', 'Idea', 'Informe listo', 'Integrada'] as const;
 export type Estado = (typeof ESTADOS)[number];
 
 export type Proyecto = Pick<Registrado, 'id' | 'nombre' | 'pausado'> & { siglas: string; color: string; registro: Registrado | null; equipo: VistaDeEquipo | null };
@@ -82,6 +84,8 @@ export const mirar = (datos: Instantanea) => {
     const estado = estadoDe(tarea, corrida);
     return {
       ...tarea,
+      // El tipo queda fijo cuando empieza, aunque después cambie la nota.
+      tipo: corrida && !acabada(corrida) ? corrida.tipo : tarea.tipo,
       estado,
       p,
       corrida: corrida ?? null,
@@ -138,7 +142,7 @@ export const responder = async (tarea: Tarea, respuesta: string) => {
 };
 
 export const sePuedeMover = (tarea: Tarea, a: 'Idea' | 'Lista') =>
-  a === 'Lista' ? tarea.estado === 'Idea' : !['Idea', 'Integrada', 'En otra Mac'].includes(tarea.estado);
+  a === 'Lista' ? tarea.estado === 'Idea' : !terminada(tarea) && tarea.estado !== 'Idea' && tarea.estado !== 'En otra Mac';
 
 export const mover = async (tareas: Tarea[], a: 'Idea' | 'Lista') => {
   const pasar = (ids: string[], estado: 'Idea' | 'Lista') => Promise.all(ids.map((id) => accion('PATCH', `tareas/${id}`, { estado })));
@@ -155,7 +159,12 @@ const CORTOS = { verificacion: 'Verificación', revisor: 'Revisor de código', e
 const DEL_AGENTE = ['Contexto', 'Construir', 'Verificar'];
 
 /** El recorrido completo de una tarea y en qué paso va. Las revisiones dependen del riesgo. */
-export const camino = (t: Tarea) => {
+export const camino = (t: Tarea): { pasos: Fijo[]; va: number; nombre: Fijo } => {
+  if (t.tipo === 'Revisar') {
+    const pasos: Fijo[] = ['Contexto', 'Revisar', 'Informe'];
+    const va = Math.max(0, DEL_AGENTE.indexOf(t.corrida?.paso ?? ''));
+    return { pasos, va, nombre: pasos[va]! };
+  }
   const revisiones = EXIGIDAS[t.riesgo];
   const pasos: Fijo[] = ['Contexto', 'Construir', 'Probar', ...revisiones.map((r) => CORTOS[r]), 'Integrar'];
   const { corrida } = t;

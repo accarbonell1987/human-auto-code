@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import type { Idioma } from '../compartido/idioma.ts';
-import { crearPregunta, type Consumo, type Corrida, type Opcion, type Proyecto, type Tramo } from '../compartido/tipos.ts';
+import { crearPregunta, type Consumo, type Corrida, type Opcion, type Proyecto, type Tipo, type Tramo } from '../compartido/tipos.ts';
 import { entregaDe } from './entregas.ts';
 import type { CambioDeTarea, Registro } from './conectores/tipos.ts';
 
@@ -78,6 +78,9 @@ export const controlNuevo = () => ({
   consumo: { entrada: 0, cache: 0, salida: 0 },
   tramos: [] as Tramo[],
   entrega: null,
+  tipo: 'Automático' as Tipo,
+  reservados: [],
+  sinLeer: false,
   cuartos: [] as string[],
   cambios: {},
 });

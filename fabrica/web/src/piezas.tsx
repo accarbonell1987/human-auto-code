@@ -1,9 +1,9 @@
-import { Alert, Avatar, Button, Chip, Disclosure, DisclosureGroup, Label, ListBox, ProgressBar, Radio, RadioGroup, Select, TextArea, TextField, ToggleButton, ToggleButtonGroup } from '@heroui/react';
+import { Alert, Avatar, Button, Chip, Description, Disclosure, DisclosureGroup, Label, ListBox, ProgressBar, Radio, RadioGroup, Select, TextArea, TextField, ToggleButton, ToggleButtonGroup } from '@heroui/react';
 import { ArrowRight, Check, X } from 'lucide-react';
 import { useState } from 'react';
 
 import { IDIOMAS, type Fijo, type Idioma } from '../../compartido/idioma.ts';
-import { REVISIONES, type Pregunta, type TipoDeRevision } from '../../compartido/tipos.ts';
+import { REVISIONES, TIPOS, type Pregunta, type Tipo, type TipoDeRevision } from '../../compartido/tipos.ts';
 import { accion } from './api.ts';
 import { Tilde, Trabajo } from './Dibujos.tsx';
 import { mostrar, tr } from './idioma.ts';
@@ -52,6 +52,7 @@ const COLOR: Partial<Record<Estado, 'accent' | 'success' | 'warning' | 'danger'>
   Control: 'warning',
   Aprobada: 'success',
   Integrada: 'success',
+  'Informe listo': 'success',
 };
 export const EstadoChip = ({ estado }: { estado: Estado }) => (
   <Chip className="whitespace-nowrap" color={COLOR[estado] ?? 'default'} size="sm" variant={estado === 'Idea' ? 'tertiary' : 'soft'}>
@@ -67,10 +68,12 @@ type Opciones<T> = {
   opciones: readonly { id: T; texto: string }[];
   alElegir: (valor: T) => void;
   oculta?: boolean;
+  /** Qué significa lo elegido. */
+  efecto?: string;
   deshabilitado?: boolean;
   className?: string;
 };
-export const Elegir = <T extends string>({ etiqueta, valor, opciones, alElegir, oculta = false, deshabilitado = false, className = '' }: Opciones<T>) => (
+export const Elegir = <T extends string>({ etiqueta, valor, opciones, alElegir, oculta = false, efecto = '', deshabilitado = false, className = '' }: Opciones<T>) => (
   <Select
     {...(oculta ? { 'aria-label': etiqueta } : {})}
     className={className}
@@ -84,6 +87,7 @@ export const Elegir = <T extends string>({ etiqueta, valor, opciones, alElegir, 
       <Select.Value />
       <Select.Indicator />
     </Select.Trigger>
+    {efecto && <Description>{efecto}</Description>}
     <Select.Popover>
       <ListBox>
         {opciones.map(({ id, texto }) => (
@@ -96,6 +100,28 @@ export const Elegir = <T extends string>({ etiqueta, valor, opciones, alElegir, 
     </Select.Popover>
   </Select>
 );
+
+const EFECTO: Record<Tipo, Fijo> = {
+  Automático: 'El agente mira el pedido y decide si es un error o un cambio.',
+  Cambio: 'Agrega, cambia o quita algo que hace el producto.',
+  Error: 'Encuentra la causa, la corrige y deja un test.',
+  Pantalla: 'Diseña o rediseña una pantalla y la prueba en móvil y escritorio.',
+  Simplificar: 'Ordena el código sin cambiar lo que hace el producto.',
+  Revisar: 'No cambia nada: entrega un informe y propone tareas como Idea.',
+};
+export const ElegirTipo = ({ valor, alElegir, deshabilitado = false }: { valor: Tipo; alElegir: (tipo: Tipo) => void; deshabilitado?: boolean }) => (
+  <Elegir alElegir={alElegir} deshabilitado={deshabilitado} efecto={tr(EFECTO[valor])} etiqueta={tr('Tipo de trabajo')} opciones={comoOpciones(TIPOS)} valor={valor} />
+);
+
+/** Una fila que abre otra tarea. */
+export const Otra = ({ tarea: t, children }: { tarea: Tarea; children?: React.ReactNode }) => {
+  const { abrir } = useMundo();
+  return (
+    <Button fullWidth className="h-auto min-h-10 justify-start gap-2.5 px-2 py-2 text-left whitespace-normal" variant="ghost" onPress={() => abrir(t.id)}>
+      <Sello p={t.p} /> <span className="min-w-0 flex-1">{t.titulo}</span> {children ?? <EstadoChip estado={t.estado} />}
+    </Button>
+  );
+};
 
 /** Responde de un vistazo: si sigue vivo, qué hace y cuánto falta. */
 export const Vivo = ({ tarea: t, detalle = false }: { tarea: Tarea; detalle?: boolean }) => {

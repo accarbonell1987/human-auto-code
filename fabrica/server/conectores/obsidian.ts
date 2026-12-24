@@ -4,10 +4,11 @@ import { basename, dirname, join, relative } from 'node:path';
 
 import { parseDocument } from 'yaml';
 
-import { ESTADOS, PRIORIDADES, RIESGOS, type Tarea } from '../../compartido/tipos.ts';
+import { ESTADOS, PRIORIDADES, RIESGOS, terminada, TIPOS, type Tarea, type Tipo } from '../../compartido/tipos.ts';
 import type { CambioDeTarea, FuenteDeTareas, Registro } from './tipos.ts';
 
 const CARPETA = 'Tareas';
+const INFORME = '## Informe de la fábrica';
 const REGISTRO = '## Registro de la fábrica';
 
 /**
@@ -23,6 +24,7 @@ proyecto:
 estado: Idea
 prioridad: Media
 riesgo: Medio
+tipo: Automático
 depende:
 pr:
 ---
@@ -47,6 +49,7 @@ views:
       - estado
       - prioridad
       - riesgo
+      - tipo
       - pr
   - type: kanban
     name: Kanban
@@ -91,7 +94,7 @@ export const nombreDeArchivo = (texto: string) =>
     .slice(0, 120)
     .trim();
 
-const sinAcentos = (texto: string) =>
+export const sinAcentos = (texto: string) =>
   texto.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
 
 /** Acepta diferencias de mayúsculas y acentos: la persona escribe a mano. */
@@ -125,9 +128,10 @@ const resolverDependencias = (tareas: Tarea[]) => {
   for (const tarea of tareas) {
     tarea.depende = tarea.depende.map((nombre) => {
       const otra = buscarla(nombre, tarea);
-      if (!otra && tarea.estado !== 'Integrada') avisos.push(`${tarea.origen}: depende de "${nombre}", que no existe o no es la única con ese nombre.`);
+      if (!otra && !terminada(tarea)) avisos.push(`${tarea.origen}: depende de "${nombre}", que no existe o no es la única con ese nombre.`);
       return otra?.id ?? nombre;
     });
+    tarea.revision &&= buscarla(tarea.revision, tarea)?.id ?? '';
   }
   return avisos;
 };
@@ -167,26 +171,30 @@ export const leerNota = (contenido: string, origen: string, creada: number): Tar
   const estado = elegir(datos.estado, ESTADOS, 'Idea');
   const prioridad = elegir(datos.prioridad, PRIORIDADES, 'Media');
   const riesgo = elegir(datos.riesgo, RIESGOS, 'Medio');
+  const tipo = elegir(datos.tipo, TIPOS, 'Automático');
   if (!estado) return `${origen}: el estado "${texto(datos.estado)}" no existe. Usa ${ESTADOS.join(', ')}.`;
   if (!prioridad) return `${origen}: la prioridad "${texto(datos.prioridad)}" no existe.`;
   if (!riesgo) return `${origen}: el riesgo "${texto(datos.riesgo)}" no existe.`;
+  if (!tipo) return `${origen}: el tipo "${texto(datos.tipo)}" no existe. Usa ${TIPOS.join(', ')}.`;
 
   // Sin propiedad, el proyecto es la carpeta que contiene la nota.
   const partes = origen.split('/');
   const proyecto = texto(datos.proyecto) || (partes.length > 2 ? (partes[1] ?? '') : '');
-  const cuerpo = contenido.slice(cabecera[0].length);
-  const corte = cuerpo.indexOf(`\n${REGISTRO}`);
+  const { detalle, informe } = partir(contenido.slice(cabecera[0].length));
 
   return {
     id: texto(datos.id) || `n-${createHash('sha256').update(origen).digest('hex').slice(0, 10)}`,
     proyecto,
     titulo: basename(origen, '.md'),
-    detalle: (corte >= 0 ? cuerpo.slice(0, corte) : cuerpo).trim(),
+    detalle: detalle.trim(),
     estado,
     prioridad,
     riesgo,
+    tipo,
+    informe: informe.slice(INFORME.length + 1).trim(),
     pr: texto(datos.pr),
     depende: leerDependencias(datos.depende),
+    revision: leerDependencias(datos.revision)[0] ?? '',
     creada: Date.parse(texto(datos.creada)) || creada,
     origen,
     persona: texto(datos.persona).replace(/^@/, '').toLowerCase(),
@@ -196,11 +204,23 @@ export const leerNota = (contenido: string, origen: string, creada: number): Tar
   };
 };
 
-/** Cambia solo las propiedades pedidas; el resto de la nota queda igual. */
+/** Lo que agrega la fábrica va al final de la nota: primero el informe y después el registro. */
+const partir = (cuerpo: string) => {
+  const sinRegistro = cuerpo.indexOf(`\n${REGISTRO}`);
+  const fin = sinRegistro >= 0 ? sinRegistro : cuerpo.length;
+  const suyo = cuerpo.slice(0, fin);
+  const corte = suyo.indexOf(`\n${INFORME}`);
+  return corte >= 0
+    ? { detalle: suyo.slice(0, corte), informe: suyo.slice(corte), registro: cuerpo.slice(fin) }
+    : { detalle: suyo, informe: '', registro: cuerpo.slice(fin) };
+};
+
+/** Cambia solo las propiedades pedidas y el informe, si hay; el resto de la nota queda igual. */
 export const editarNota = (
   contenido: string,
   propiedades: Record<string, string | string[]>,
   registro: Registro[] = [],
+  informe = '',
 ) => {
   const cabecera = CABECERA.exec(contenido);
   if (!cabecera) throw new Error('La nota no tiene propiedades.');
@@ -211,6 +231,10 @@ export const editarNota = (
   const yaml = documento.toString({ lineWidth: 0, nullStr: '' }).trimEnd().replaceAll('\n', salto);
 
   let cuerpo = contenido.slice(cabecera[0].length);
+  if (informe) {
+    const partes = partir(cuerpo);
+    cuerpo = `${partes.detalle.trimEnd()}${salto}${salto}${INFORME}${salto}${salto}${informe.trim().replace(/\r?\n/g, salto)}${salto}${partes.registro}`;
+  }
   if (registro.length > 0) {
     const formato = new Intl.DateTimeFormat('es', { dateStyle: 'short', timeStyle: 'short' });
     const lineas = registro
@@ -223,6 +247,9 @@ export const editarNota = (
   }
   return `---${salto}${yaml}${salto}---${salto}${cuerpo}`;
 };
+
+/** Automático es lo mismo que nada: la nota no lo lleva. */
+export const tipoSiHay = (tipo: Tipo = 'Automático'): Record<string, string> => (tipo === 'Automático' ? {} : { tipo });
 
 export const crearFuenteObsidian = (boveda: string, reposoMs = REPOSO_MS): FuenteDeTareas => {
   const raiz = join(boveda, CARPETA);
@@ -262,7 +289,10 @@ export const crearFuenteObsidian = (boveda: string, reposoMs = REPOSO_MS): Fuent
     async crear(nueva) {
       const titulo = nombreDeArchivo(nueva.titulo);
       if (!titulo) throw new Error('La tarea necesita un título.');
-      const antes = nueva.depende ? (await buscar(nueva.depende))?.tarea : undefined;
+      const enlazar = async (clave: 'depende' | 'revision') => {
+        const otra = nueva[clave] ? (await buscar(nueva[clave]))?.tarea : undefined;
+        return otra ? { [clave]: `[[${sinMd(otra.origen)}|${otra.titulo}]]` } : {};
+      };
       const id = `t-${randomBytes(4).toString('hex')}`;
       const vacia = '---\n---\n';
       const contenido = `${editarNota(vacia, {
@@ -270,7 +300,9 @@ export const crearFuenteObsidian = (boveda: string, reposoMs = REPOSO_MS): Fuent
         estado: nueva.estado,
         prioridad: nueva.prioridad,
         riesgo: nueva.riesgo,
-        ...(antes ? { depende: `[[${sinMd(antes.origen)}|${antes.titulo}]]` } : {}),
+        ...tipoSiHay(nueva.tipo),
+        ...(await enlazar('depende')),
+        ...(await enlazar('revision')),
         pr: '',
         id,
       })}\n${nueva.detalle.trim()}\n`;
@@ -289,13 +321,13 @@ export const crearFuenteObsidian = (boveda: string, reposoMs = REPOSO_MS): Fuent
       }
     },
 
-    async cambiar(id: string, cambio: CambioDeTarea, registro: Registro[] = []) {
+    async cambiar(id: string, { informe, ...propiedades }: CambioDeTarea, registro: Registro[] = []) {
       const nota = await buscar(id);
       if (!nota) throw new Error('La nota de esta tarea ya no existe.');
       const datos = await stat(nota.ruta);
       if (Date.now() - datos.mtimeMs < reposoMs) return false;
       const contenido = await readFile(nota.ruta, 'utf8');
-      const nuevo = editarNota(contenido, { ...cambio, id }, registro);
+      const nuevo = editarNota(contenido, { ...propiedades, id }, registro, informe);
       // Última comprobación: si alguien guardó entre la lectura y ahora, se deja para después.
       if ((await stat(nota.ruta)).mtimeMs !== datos.mtimeMs) return false;
       await writeFile(nota.ruta, nuevo);

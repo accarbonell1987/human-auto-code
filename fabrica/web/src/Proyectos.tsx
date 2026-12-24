@@ -3,7 +3,7 @@ import { CircleAlert, MoreHorizontal, Plus, Rocket, ShieldCheck } from 'lucide-r
 import { useState } from 'react';
 
 import type { Fijo } from '../../compartido/idioma.ts';
-import type { Proyecto as Registrado, VistaDeEquipo } from '../../compartido/tipos.ts';
+import { acabada, type Proyecto as Registrado, type VistaDeEquipo } from '../../compartido/tipos.ts';
 import { accion, useAccion } from './api.ts';
 import { ElegirBoveda } from './Boveda.tsx';
 import { mostrar, tr } from './idioma.ts';
@@ -79,7 +79,7 @@ const Tarjeta = ({ p, registro, pedir }: { p: Proyecto; registro: Registrado; pe
   const activa = suyas.find(ocupada);
   const { produccion, prueba, alIntegrar } = registro.despliegue;
   const permitida = produccion === 'permitida';
-  const conTrabajo = corridas.some((c) => c.proyectoId === p.id && c.estado !== 'integrada');
+  const conTrabajo = corridas.some((c) => c.proyectoId === p.id && !acabada(c));
   const gastos = Object.values(consumoDeHoy).map((c) => c.salida);
   const suyo = consumoDeHoy[p.id];
   const cuentas = [

@@ -2,7 +2,7 @@ import { appendFile, mkdir, readFile, realpath, rm, stat } from 'node:fs/promise
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
 import { IDIOMAS } from '../compartido/idioma.ts';
-import { crearPregunta, RIESGOS, type Corrida, type Paso, type Pregunta, type Riesgo } from '../compartido/tipos.ts';
+import { crearPregunta, PRIORIDADES, RIESGOS, TIPOS, type Corrida, type Hallazgo, type Paso, type Pregunta, type Riesgo } from '../compartido/tipos.ts';
 import { ejecutar } from './ejecutar.ts';
 
 /** Lo que la fábrica y el agente se dicen, dentro de la copia de trabajo y fuera de git. */
@@ -21,7 +21,7 @@ const existe = async (ruta: string) => {
 };
 
 export type Resultado =
-  | { estado: 'listo'; resumen: string; paraElPr: Corrida['paraElPr']; riesgo: Riesgo | null }
+  | { estado: 'listo'; resumen: string; paraElPr: Corrida['paraElPr']; riesgo: Riesgo | null; /** Solo los deja una tarea de Revisar. */ informe: string; hallazgos: Hallazgo[] }
   | { estado: 'pregunta'; pregunta: Pregunta }
   | null;
 
@@ -111,6 +111,23 @@ export const leerPaso = async (carpeta: string): Promise<Paso | null> => {
   }
 };
 
+/** Los que no tienen título no se pueden proponer. Lo demás que falte o esté mal toma un valor prudente. */
+const leerHallazgos = (valor: unknown): Hallazgo[] =>
+  (Array.isArray(valor) ? valor : []).flatMap((h: unknown) => {
+    const { titulo, detalle, tipo, riesgo, prioridad, cuartos, seguridad } = (typeof h === 'object' && h ? h : {}) as Record<string, unknown>;
+    const nombre = String(titulo ?? '').trim();
+    if (!nombre) return [];
+    return [{
+      titulo: nombre,
+      detalle: String(detalle ?? '').trim(),
+      tipo: TIPOS.find((t) => t === tipo && t !== 'Revisar') ?? 'Automático',
+      riesgo: RIESGOS.find((r) => r === riesgo) ?? 'Medio',
+      prioridad: PRIORIDADES.find((p) => p === prioridad) ?? 'Media',
+      cuartos: Array.isArray(cuartos) ? cuartos.map(String) : [],
+      seguridad: seguridad === true,
+    }];
+  });
+
 /** Lo que dejó el agente al terminar. Un archivo ausente o mal escrito cuenta como nada. */
 export const leerResultado = async (carpeta: string): Promise<Resultado> => {
   try {
@@ -119,7 +136,15 @@ export const leerResultado = async (carpeta: string): Promise<Resultado> => {
       const riesgo = RIESGOS.find((r) => r === datos.riesgo) ?? null;
       const texto = String(datos.resumenPr ?? '').trim();
       const idioma = IDIOMAS.find((i) => i === datos.idiomaPr);
-      return { estado: 'listo', resumen: String(datos.resumen ?? '').trim(), paraElPr: texto && idioma ? { texto, idioma } : null, riesgo };
+      const informe = (await readFile(join(carpeta, BUZON, 'informe.md'), 'utf8').catch(() => '')).trim();
+      return {
+        estado: 'listo',
+        resumen: String(datos.resumen ?? '').trim(),
+        paraElPr: texto && idioma ? { texto, idioma } : null,
+        riesgo,
+        informe,
+        hallazgos: leerHallazgos(datos.hallazgos),
+      };
     }
     const texto = String(datos.pregunta ?? '').trim();
     if (datos.estado !== 'pregunta' || !texto) return null;
